@@ -1,0 +1,13 @@
+# PlatformIO build & test outputs
+firmware/.pio/
+.pio/
+
+# KiCad temporary & backup files
+*-backups/
+*.kicad_sch-bak
+*.kicad_pcb-bak
+fp-info-cache
+
+# Python cache
+__pycache__/
+*.pyc
