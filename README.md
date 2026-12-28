@@ -104,10 +104,10 @@ If prototyping without SMD soldering, every active SMD part has a drop-in throug
 
 The RP2040-Zero firmware is a PlatformIO C++ project (`earlephilhower/arduino-pico`) located in [`firmware/`](firmware/):
 
-- [`firmware/platformio.ini`](firmware/platformio.ini) — Targets `waveshare_rp2040_zero` and `native` (Unity host tests)
-- [`firmware/include/config.h`](firmware/include/config.h) — Pinout (`GP0–GP11`, `GP26–GP28`), 1 kHz 16-bit PWM, gamma 2.2, debounce, fade, and flash-save settings
-- [`firmware/lib/light_ctrl/`](firmware/lib/light_ctrl/) — Hardware-independent Gray-code quadrature decoder, wrap-safe debouncers, channel controller, gamma LUT, and CRC-8 flash store scheduler
-- [`firmware/src/main.cpp`](firmware/src/main.cpp) — RP2040 hardware PWM (`hardware/pwm.h`), EEPROM persistence, and non-blocking USB-CDC serial logs
+- [`firmware/platformio.ini`](firmware/platformio.ini) — Targets `waveshare_rp2040_zero` (`60 MHz` low-power clock) and `native` (Unity host tests)
+- [`firmware/include/config.h`](firmware/include/config.h) — Pinout (`GP0–GP11`, `GP26–GP28`), 1 kHz PWM, gamma 2.2, debounce, fade, dormant sleep, and flash-save settings
+- [`firmware/lib/light_ctrl/`](firmware/lib/light_ctrl/) — Hardware-independent Gray-code quadrature decoder, wrap-safe debouncers, channel controller, gamma LUT, clock-independent PWM scaling, idle power tracker, and CRC-8 flash store scheduler
+- [`firmware/src/main.cpp`](firmware/src/main.cpp) — RP2040 hardware PWM with idle slice gating, GPIO edge wake + `__wfi()` light sleep, standalone `xosc_dormant()` deep sleep, EEPROM persistence, and non-blocking USB-CDC serial logs
 - [`firmware/test/test_light_ctrl/test_main.cpp`](firmware/test/test_light_ctrl/test_main.cpp) — Native C++ unit tests
 
 ### Build, Test & Flash

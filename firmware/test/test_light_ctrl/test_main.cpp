@@ -259,8 +259,10 @@ void test_flash_codec_crc_and_debounced_save_scheduler() {
     TEST_ASSERT_FALSE(sched.shouldSave(cur, 5999));
     TEST_ASSERT_TRUE(sched.shouldSave(cur, 6000));
 
-    // If user returns brightness to original saved value before save, skip flash write!
+    // If user returns brightness to original saved value before save, skip flash write and don't block dormant!
     TEST_ASSERT_FALSE(sched.shouldSave(levels, 6000));
+    TEST_ASSERT_FALSE(sched.hasPendingSave(levels));
+    TEST_ASSERT_TRUE(sched.hasPendingSave(cur));
 
     // After marking saved, no duplicate write
     sched.markSaved(cur);
@@ -281,6 +283,48 @@ void test_encoder_invert_direction() {
     TEST_ASSERT_EQUAL_UINT8(22, ch.brightness());
     rotateDetents(ch, -5, true, true, t);
     TEST_ASSERT_EQUAL_UINT8(27, ch.brightness());
+}
+
+void test_pwm_timing_and_duty_scaling() {
+    // At 60 MHz, 1 kHz PWM -> clkdiv = 1.0, wrap = 59999 (exact 1000.00 Hz)
+    const PwmTiming t60 = computePwmTiming(60000000UL, 1000UL);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 1.0f, t60.clkdiv);
+    TEST_ASSERT_EQUAL_UINT16(59999, t60.wrap);
+
+    // At 125 MHz, 1 kHz PWM -> clkdiv > 1.0, wrap = 65534
+    const PwmTiming t125 = computePwmTiming(125000000UL, 1000UL);
+    TEST_ASSERT_GREATER_OR_EQUAL_FLOAT(1.0f, t125.clkdiv);
+    TEST_ASSERT_EQUAL_UINT16(65534, t125.wrap);
+    const float actual_hz = 125000000.0f / (t125.clkdiv * (t125.wrap + 1U));
+    TEST_ASSERT_FLOAT_WITHIN(1.0f, 1000.0f, actual_hz);
+
+    // Duty scaling: 0 -> 0, 65535 -> wrap + 1 (true 100% DC HIGH), mid -> ~half
+    TEST_ASSERT_EQUAL_UINT16(0, scaleDutyToWrap(0, t60.wrap));
+    TEST_ASSERT_EQUAL_UINT16(60000, scaleDutyToWrap(65535, t60.wrap));
+    TEST_ASSERT_UINT16_WITHIN(2, 30000, scaleDutyToWrap(32768, t60.wrap));
+    TEST_ASSERT_GREATER_THAN_UINT16(0, scaleDutyToWrap(1, t60.wrap));
+}
+
+void test_idle_power_tracker_dormant_gating() {
+    IdlePowerTracker tracker;
+    tracker.init(5000, 1000);
+
+    // Before 5000 ms grace expires -> must NOT enter dormant
+    TEST_ASSERT_FALSE(tracker.shouldEnterDormant(true, true, false, false, 5999));
+
+    // At 5000 ms idle, all OFF, inputs settled, flash clean, no USB -> enter dormant!
+    TEST_ASSERT_TRUE(tracker.shouldEnterDormant(true, true, false, false, 6000));
+
+    // Any blocker prevents dormant:
+    TEST_ASSERT_FALSE(tracker.shouldEnterDormant(false, true, false, false, 6000)); // light ON or fading
+    TEST_ASSERT_FALSE(tracker.shouldEnterDormant(true, false, false, false, 6000)); // button held/bouncing
+    TEST_ASSERT_FALSE(tracker.shouldEnterDormant(true, true,  true,  false, 6000)); // flash save pending
+    TEST_ASSERT_FALSE(tracker.shouldEnterDormant(true, true,  false, true,  6000)); // USB host connected
+
+    // Activity resets idle timer (wrap-safe across 32-bit rollover)
+    tracker.notifyActivity(0xFFFFFF00UL);
+    TEST_ASSERT_FALSE(tracker.shouldEnterDormant(true, true, false, false, 0x00001000UL));
+    TEST_ASSERT_TRUE(tracker.shouldEnterDormant(true, true, false, false, 0x00001288UL));
 }
 
 void test_millis_wraparound_safety() {
@@ -304,6 +348,8 @@ int main() {
     RUN_TEST(test_smooth_fade_ramps_to_target);
     RUN_TEST(test_flash_codec_crc_and_debounced_save_scheduler);
     RUN_TEST(test_encoder_invert_direction);
+    RUN_TEST(test_pwm_timing_and_duty_scaling);
+    RUN_TEST(test_idle_power_tracker_dormant_gating);
     RUN_TEST(test_millis_wraparound_safety);
     return UNITY_END();
 }

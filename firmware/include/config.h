@@ -29,11 +29,18 @@ static constexpr ChannelPins kChannelPins[kNumChannels] = {
 // ---------------------------------------------------------------------------
 // PWM Configuration (optimized for 1k pull-up NPN -> AOD21357 P-MOSFET)
 // ---------------------------------------------------------------------------
-static constexpr uint32_t kPwmFreqHz   = 1000;   // 1 kHz: flicker-free & low switching loss
-static constexpr uint16_t kPwmWrap     = 65534;  // Level 65535 = true 100.0% continuous HIGH
-static constexpr uint16_t kPwmMaxDuty  = 65535;
+static constexpr uint32_t kPwmFreqHz    = 1000;   // 1 kHz: flicker-free & low switching loss
+static constexpr uint16_t kPwmMaxDuty   = 65535;  // Logical 16-bit full-on (scaled to HW wrap)
 // Minimum ON duty (~1.0% -> 10 us pulse at 1 kHz, cleanly above ~5.5 us P-MOSFET turn-off)
 static constexpr uint16_t kPwmMinOnDuty = 655;
+
+// ---------------------------------------------------------------------------
+// Low-Power Management
+// ---------------------------------------------------------------------------
+// Enter RP2040 XOSC DORMANT mode (~0.2-0.8 mA MCU draw) when all 3 circuits
+// are OFF, flash save is done, no USB host is connected, and idle >= delay.
+static constexpr bool     kEnableDormantSleep = true;
+static constexpr uint32_t kDormantIdleDelayMs = 5000;  // Boot/post-wake grace before dormant
 
 // ---------------------------------------------------------------------------
 // Brightness & Dimming Behavior

@@ -309,9 +309,78 @@ bool FlashSaveScheduler::shouldSave(const uint8_t current[kChannelCount], uint32
     return memcmp(current, last_saved_, kChannelCount) != 0;
 }
 
+bool FlashSaveScheduler::hasPendingSave(const uint8_t current[kChannelCount]) const {
+    return dirty_ && memcmp(current, last_saved_, kChannelCount) != 0;
+}
+
 void FlashSaveScheduler::markSaved(const uint8_t saved[kChannelCount]) {
     memcpy(last_saved_, saved, kChannelCount);
     dirty_ = false;
+}
+
+// ---------------------------------------------------------------------------
+// Clock-Independent RP2040 PWM Timing & Duty Scaling
+// ---------------------------------------------------------------------------
+PwmTiming computePwmTiming(uint32_t sys_clk_hz, uint32_t target_freq_hz) {
+    if (target_freq_hz == 0) {
+        target_freq_hz = 1000;
+    }
+
+    // Ideal total ticks per PWM period = sys_clk_hz / target_freq_hz.
+    // Maximum usable period with wrap <= 65534 (so wrap+1 = 65535 fits uint16_t) is 65535.
+    const uint32_t max_period = 65535U;
+    const uint32_t raw_ticks  = sys_clk_hz / target_freq_hz;
+
+    if (raw_ticks <= max_period) {
+        const uint16_t wrap = (raw_ticks > 1U) ? static_cast<uint16_t>(raw_ticks - 1U) : 1U;
+        return {1.0f, wrap};
+    }
+
+    const uint16_t wrap = 65534U;
+    float clkdiv = static_cast<float>(sys_clk_hz) /
+                   (static_cast<float>(target_freq_hz) * static_cast<float>(wrap + 1U));
+    if (clkdiv < 1.0f) {
+        clkdiv = 1.0f;
+    } else if (clkdiv > 255.9375f) {
+        clkdiv = 255.9375f;
+    }
+    return {clkdiv, wrap};
+}
+
+uint16_t scaleDutyToWrap(uint16_t duty_u16, uint16_t wrap) {
+    if (duty_u16 == 0) {
+        return 0;
+    }
+    if (duty_u16 == 65535U) {
+        return static_cast<uint16_t>(wrap + 1U); // True 100.0% continuous HIGH
+    }
+    const uint32_t scaled = (static_cast<uint32_t>(duty_u16) * static_cast<uint32_t>(wrap + 1U) + 32767U) / 65535U;
+    return (scaled == 0) ? 1U : static_cast<uint16_t>(scaled);
+}
+
+// ---------------------------------------------------------------------------
+// IdlePowerTracker
+// ---------------------------------------------------------------------------
+void IdlePowerTracker::init(uint32_t idle_delay_ms, uint32_t now_ms) {
+    idle_delay_ms_    = idle_delay_ms;
+    last_activity_ms_ = now_ms;
+}
+
+void IdlePowerTracker::notifyActivity(uint32_t now_ms) {
+    last_activity_ms_ = now_ms;
+}
+
+bool IdlePowerTracker::shouldEnterDormant(
+    bool all_channels_idle,
+    bool all_inputs_ready,
+    bool flash_dirty,
+    bool usb_in_use,
+    uint32_t now_ms
+) const {
+    if (!all_channels_idle || !all_inputs_ready || flash_dirty || usb_in_use) {
+        return false;
+    }
+    return (uint32_t)(now_ms - last_activity_ms_) >= idle_delay_ms_;
 }
 
 } // namespace light_ctrl
